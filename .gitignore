@@ -1,0 +1,11 @@
+.venv/
+data/
+web/node_modules/
+web/dist/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+sdk/dist/
+video/build/
+web/public/video/*.mp4

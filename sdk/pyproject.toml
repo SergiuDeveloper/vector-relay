@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "vector-relay"
+version = "0.1.0"
+description = "Python client for VectorRelay: filter and transform datasets and live data with DQL, feed PyTorch."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+dependencies = ["httpx>=0.27", "pillow>=10"]
+
+[project.optional-dependencies]
+torch = ["torch>=2.0"]
+hf = ["datasets>=2.18"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["vector_relay"]

@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+  Light theme only. The class names are kept from the old dark theme, so the "ink" scale now runs from
+  the page background (950) to the darkest text (100), and "wheat" is the accent (indigo).
+*/
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --color-ink-950: #f8f9fb;  /* page, inputs, code */
+  --color-ink-900: #ffffff;  /* cards */
+  --color-ink-850: #f3f4f7;  /* inset rows, hover */
+  --color-ink-800: #eceef2;  /* dividers, active nav */
+  --color-ink-700: #e2e5ea;  /* borders */
+  --color-ink-600: #c9ced6;  /* strong borders */
+  --color-ink-500: #667085;  /* muted text, 4.9:1 on white */
+  --color-ink-400: #4f5665;  /* secondary text, 7.4:1 */
+  --color-ink-300: #394050;  /* labels */
+  --color-ink-200: #1f2430;  /* body text */
+  --color-ink-100: #0d111a;  /* headings, primary text */
+  --color-wheat-300: #4338ca; /* accent, darker: hover and accent text */
+  --color-wheat-400: #4f46e5; /* accent */
+  --color-wheat-500: #6366f1; /* focus rings, borders */
+  --color-wheat-600: #3730a3;
+  --color-sage-400: #15803d;
+  --color-sage-500: #16a34a;
+  --color-sky-400: #0369a1;
+  --color-rose-400: #be123c;
+  --color-violet-400: #7e22ce;
+}
+
+html { background: var(--color-ink-950); color: var(--color-ink-100); color-scheme: light; }
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
+::selection { background: color-mix(in oklab, var(--color-wheat-400) 20%, transparent); }
+
+/* in the components layer, so utilities such as border-sage-500/50 on a chip win */
+@layer components {
+.grain {
+  background-image: radial-gradient(color-mix(in oklab, var(--color-ink-500) 16%, transparent) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.glow { box-shadow: 0 1px 2px rgb(16 24 40 / .04), 0 12px 32px -12px rgb(16 24 40 / .14); }
+.card { background: var(--color-ink-900); border: 1px solid var(--color-ink-700); border-radius: 14px; box-shadow: 0 1px 2px rgb(16 24 40 / .04); }
+.btn { display: inline-flex; align-items: center; gap: .5rem; border-radius: 10px; padding: .55rem 1rem; font-weight: 550; font-size: .9rem; transition: all .15s; cursor: pointer; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn-primary { background: var(--color-wheat-400); color: #fff; box-shadow: 0 1px 2px rgb(16 24 40 / .08), inset 0 1px 0 rgb(255 255 255 / .12); }
+.btn-primary:hover:not(:disabled) { background: var(--color-wheat-300); }
+.btn-ghost { border: 1px solid var(--color-ink-700); background: #fff; color: var(--color-ink-200); box-shadow: 0 1px 2px rgb(16 24 40 / .04); }
+.btn-ghost:hover:not(:disabled) { border-color: var(--color-ink-600); background: var(--color-ink-850); color: var(--color-ink-100); }
+.btn-danger { border: 1px solid color-mix(in oklab, var(--color-rose-400) 35%, transparent); background: #fff; color: var(--color-rose-400); }
+.btn-danger:hover:not(:disabled) { background: color-mix(in oklab, var(--color-rose-400) 6%, #fff); }
+.input { width: 100%; background: #fff; border: 1px solid var(--color-ink-700); border-radius: 10px; padding: .6rem .8rem; font-size: .9rem; color: var(--color-ink-100); outline: none; box-shadow: 0 1px 2px rgb(16 24 40 / .04); transition: border-color .15s, box-shadow .15s; }
+.input::placeholder { color: var(--color-ink-500); }
+.input:focus { border-color: var(--color-wheat-500); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-wheat-400) 15%, transparent); }
+.label { font-size: .78rem; font-weight: 600; color: var(--color-ink-300); margin-bottom: .35rem; display: block; letter-spacing: .01em; }
+.chip { display: inline-flex; align-items: center; gap: .3rem; border-radius: 999px; padding: .12rem .55rem; font-size: .72rem; font-weight: 600; border: 1px solid var(--color-ink-700); color: var(--color-ink-300); background: #fff; }
+.tab { padding: .55rem .2rem; font-size: .88rem; color: var(--color-ink-500); border-bottom: 2px solid transparent; }
+.tab:hover { color: var(--color-ink-200); }
+.tab-active { color: var(--color-ink-100); border-color: var(--color-wheat-400); font-weight: 550; }
+.code { font-variant-ligatures: none; font-family: var(--font-mono); font-size: .82rem; line-height: 1.6; }
+.scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: var(--color-ink-600); border-radius: 8px; }
+}
+
+.fade-up { animation: fadeUp .5s ease both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.pulse-dot { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+
+/* grid and flex children may shrink below their content's width, so wide content scrolls inside its box on phones
+   instead of widening the page */
+@layer base {
+  .grid > *, .card { min-width: 0; }
+  pre { max-width: 100%; overflow-x: auto; }
+  html, body { overflow-x: clip; }
+}

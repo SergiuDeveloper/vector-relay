@@ -1,0 +1,11 @@
+[
+ "Good training data is the hard part of machine learning. Sorting through millions of rows by hand, or with brittle scripts, takes weeks.",
+ "VectorRelay curates any dataset on the Hugging Face Hub, in plain language. Here, one million Amazon reviews.",
+ "Say what you want. Simple rules, like at least four stars, run first, as plain code. Then the judgment calls code can't make: would this reviewer recommend the product to a friend?",
+ "It also adds a column with the kind of product, and turns it all into rules you can read and check.",
+ "The first minutes are slower, while VectorRelay calibrates to your rules. Then the processing time per row drops, and the run speeds up on its own.",
+ "You see the live speed in rows per second, and about how long is left.",
+ "Need it on live data? Stream rows from Python. Write what you want once, and the kept rows come back as they arrive, ready to train on.",
+ "Text, images, audio and video. Photos by what they show, recordings by what is said, and videos by both, frame by frame.",
+ "Curate datasets in plain language, at vector-relay.com."
+]

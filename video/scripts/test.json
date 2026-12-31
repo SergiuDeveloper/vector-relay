@@ -1,0 +1,6 @@
+[
+ "This is VectorRelay. You curate a dataset by saying what you want, in plain language.",
+ "Open a project, and write what to keep: reviews of three stars or more that complain about the service, with a new column saying whether the reviewer would come back. Then click compile.",
+ "VectorRelay turns your sentences into rules you can read, and draws them as a tree, so you can check every step before anything runs.",
+ "Curate datasets in plain language, at vector-relay.com."
+]
