@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 import dql
+import sharing
 from decision import REGISTRY, TRAINER, DecisionModel, choose_backbone, kev_fits
 from encoders import as_text, features, image_bytes, slot_dim, to_pil
 from teacher import Task, Teacher
@@ -65,6 +66,7 @@ class Counters:
     fact_checks: int = 0         # rows sent to AKP
     fact_skipped: int = 0        # rows with no checkable facts, not sent
     rate_limited: int = 0        # rows Gemini refused for its rate limit, answered by the rule's own model
+    duplicates: int = 0          # rows DEDUP dropped as near-duplicates of a kept row
 
 
 class Runner:
@@ -78,6 +80,7 @@ class Runner:
         self.c = Counters()
         self.per_concept: dict[str, dict] = {}
         self.concepts: dict[str, Concept] = {}
+        self.dedup = None   # a Deduper, set by start_dedup() when the program has DEDUP
         self.calibrated: dict[str, int] = {}   # rows the local language model has labelled per rule in this run
         # audio is read as the speech in it: rules on an audio column see its transcript, as text
         self.audio = [c for c, t in schema.items() if t == "audio"]
@@ -124,12 +127,15 @@ class Runner:
             key = dql.concept_key(f"{backbone}:{type_}:{kind}", template, ctypes, labels)
             spec = {"kind": kind, "type": type_, "template": template, "title": title, "slot_types": ctypes,
                     "labels": labels or [], "backbone": backbone, "dim": sum(slot_dim(t) for t in ctypes)}
+            # a rule worded differently that means the same as one already learned uses that rule's model
+            key = sharing.shared_key(key, spec)
             c.model = REGISTRY.get(key, spec)
             with c.model.lock:
                 c.model.projects.add(self.project_id)
             if backbone == "mlp" and kev_fits(kind, ctypes):
                 kkey = dql.concept_key(f"kev:{type_}:{kind}", template, ctypes, labels)
-                c.fallback = (kkey, {**spec, "backbone": "kev", "dim": 0})
+                kspec = {**spec, "backbone": "kev", "dim": 0}
+                c.fallback = (sharing.shared_key(kkey, kspec), kspec)
         self.concepts[node_id] = c
         if type_ == "factual":
             # Most text can't be fact-checked at all (a poem, an opinion, a recipe), and a check through AKP is slow.
@@ -172,10 +178,15 @@ class Runner:
         X = c.model.featurize([r for r, _ in pairs], c.columns, c.column_types)
         c.model.learn(X, [v for _, v in pairs])
         TRAINER.idle(60)
+        c.model.refit()   # a model that answers its calibration rows badly trains again before it answers
 
     def local_answers(self, c: Concept, rows: list[dict]) -> list:
         """The rule's model's best answer for each row, however sure it is (None if it has learned nothing yet)."""
         try:
+            # a model not yet trusted answers unchecked here, so it must at least answer its own labels well
+            if not c.model.trusted() and not c.model.refit():
+                log.warning("rule %r: its model does not fit its labels yet, so the local language model answers", c.text[:60])
+                return [None] * len(rows)
             X = c.model.featurize(rows, c.columns, c.column_types)
             vals, _, _ = c.model.predict(X)
             return list(vals) if len(vals) else [None] * len(rows)
@@ -286,6 +297,13 @@ class Runner:
                             vals[j] = v
                             local.add(j)
                     self.c.rate_limited += sum(1 for v in m_vals if v is not None)
+                    # rows the rule's model could not answer go to the local language model: slow, but right
+                    rest = [j for j, v in zip(wait, m_vals) if v is None]
+                    if rest:
+                        got = await self.teacher.label(c.task, [sub[j] for j in rest], patient=True)
+                        for j, v in zip(rest, got):
+                            teacher_vals[pos[j]] = v
+                        untaught |= set(rest)
         out_vals, out_src = [None] * len(rows), [""] * len(rows)
         stats = self.per_concept[c.node_id]
         tv_by_j = dict(zip(ask, teacher_vals))
@@ -444,7 +462,14 @@ class Runner:
                 c = self.concepts[node["id"]]
                 vals, _, use, X, audit, _ = fast_cache[node["id"]]
                 undecided = [i for i in range(n) if self.kleene(self.p.filter, leaf[i]) is None]
-                need = sorted(set(i for i in undecided if node["id"] not in leaf[i]) | set(i for i in range(n) if audit[i]))
+                need = set(i for i in undecided if node["id"] not in leaf[i]) | set(i for i in range(n) if audit[i])
+                # while a rule calibrates, it is also asked on rows the other rules already settled, so every rule
+                # gets its calibration rows from the same first batch instead of waiting for rows that reach it
+                done = max(self.calibrated.get(c.node_id, 0), min(CALIBRATION_ROWS, c.model.n_labels if c.model else 0))
+                if done < CALIBRATION_ROWS:
+                    extra = [i for i in range(n) if i not in need and node["id"] not in leaf[i]]
+                    need |= set(extra[:max(0, CALIBRATION_ROWS - done - len(need))])
+                need = sorted(need)
                 if need:
                     got, src = await self.resolve(c, rows, need, fast_cache)
                     for i in need:
@@ -472,11 +497,31 @@ class Runner:
             r.setdefault("__audio", {})[c] = r[c]
             r[c] = t
 
+    async def drop_duplicates(self, keep: list, why: list, kept_rows: list[dict]):
+        """DEDUP on the rows about to be kept: near-duplicates of a row kept before are dropped (audio is compared
+        by the speech in it). Returns keep, why and kept_rows without them."""
+        col = self.p.dedup["column"]
+        dup = await asyncio.to_thread(self.dedup.check, [r.get(col) for r in kept_rows])
+        self.c.duplicates += sum(dup)
+        keep, why = list(keep), list(why)
+        k = 0
+        for i in range(len(keep)):
+            if keep[i]:
+                if dup[k]:
+                    keep[i] = False
+                    why[i] = {**why[i], "near-duplicate of a kept row": (True, "rule")}
+                k += 1
+        return keep, why, [r for r, d in zip(kept_rows, dup) if not d]
+
     async def finish(self, st: dict) -> list[dict]:
         """Stage two: make the new columns of the kept rows, and shape the results."""
         rows, sources, keep, why = st["rows"], st["sources"], st["keep"], st["why"]
         n = len(rows)
         kept_rows = [r for r, k in zip(rows, keep) if k]
+        # DEDUP before making new columns, so none are made for a duplicate; after, if it compares a new column
+        late = self.dedup is not None and self.p.dedup["column"] in {d["name"] for d in self.post}
+        if self.dedup is not None and not late and kept_rows:
+            keep, why, kept_rows = await self.drop_duplicates(keep, why, kept_rows)
         kept_src = [s for s, k in zip(sources, keep) if k]
         # new columns that use only the row's own columns are made at the same time; one that uses another waits for it
         todo = list(self.post)
@@ -485,6 +530,8 @@ class Runner:
             ready = [d for d in todo if not (set(dql.value_columns(d["value"])) & (names - {d["name"]}))] or todo[:1]
             await asyncio.gather(*(self.derive(d, kept_rows, kept_src) for d in ready))
             todo = [d for d in todo if d not in ready]
+        if late and kept_rows:
+            keep, why, kept_rows = await self.drop_duplicates(keep, why, kept_rows)
         out, j = [], 0
         for i in range(n):
             if keep[i]:
@@ -496,6 +543,13 @@ class Runner:
         self.c.kept += sum(keep)
         self.c.dropped += n - sum(keep)
         return out
+
+    def start_dedup(self, path, kept: int = 0):
+        """Turn on DEDUP for this run; `path` keeps the kept rows' vectors, so a resumed run remembers them."""
+        from dedup import Deduper
+        if self.p.dedup:
+            kind = self.types.get(self.p.dedup["column"], "text")
+            self.dedup = Deduper(path, kind if kind in ("image", "video") else "text", self.p.dedup["above"], kept)
 
     def output_schema(self) -> dict[str, str]:
         cols = {c: ("audio" if c in self.audio else t) for c, t in self.types.items()}

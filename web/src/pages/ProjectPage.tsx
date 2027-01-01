@@ -496,8 +496,8 @@ function SettingsTab({ p, onSaved }: { p: Project; onSaved: (p: Project) => void
           <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} /> Private</label>
         </div>
         <div>
-          <label className="label">Hugging Face token {p.hf_token_set && <span className="text-sage-400">(set)</span>}</label>
-          <input className="input font-mono" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={p.hf_token_set ? "Leave empty to keep the current token" : "hf_… with write access, to send results and read private datasets"} />
+          <label className="label">Hugging Face token {p.hf_token_set && <span className="text-sage-400">· saved, and never shown again</span>}</label>
+          <input className="input font-mono" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={p.hf_token_set ? "••••••••  Paste a new token to replace it" : "hf_… with write access, to send results and read private datasets"} />
           {p.hf_token_set && <button type="button" className="mt-2 text-xs text-ink-400 hover:text-rose-400" onClick={async () => { const r = await api(`/api/projects/${p.id}`, { method: "PATCH", json: { hf_token: "" } }); onSaved(r.project); }}>Remove the token</button>}
         </div>
         <ErrorNote>{err}</ErrorNote>
@@ -524,6 +524,7 @@ const FILTERS: { label: string; text: string; needs: string }[] = [
   { label: "No spam or ads", text: "Drop advertising, spam and SEO filler.", needs: "text" },
   { label: "No toxic content", text: "Drop hateful, harassing or sexually explicit content.", needs: "text" },
   { label: "No personal data", text: "Drop rows that contain emails, phone numbers or home addresses.", needs: "text" },
+  { label: "No duplicates", text: "Drop near-duplicates: rows that say nearly the same as a row already kept.", needs: "text|image|audio|video" },
   { label: "No boilerplate", text: "Drop cookie notices, navigation menus and other page boilerplate.", needs: "text" },
   { label: "Factual", text: "Drop text whose facts are wrong.", needs: "text" },
   { label: "Topic column", text: "Add a column with the row's main topic.", needs: "text" },

@@ -2,7 +2,7 @@ import { ArrowRight, Columns3, Image as ImageIcon, Plus, ShieldCheck, Sigma, Tra
 import { Fragment, ReactNode } from "react";
 
 /* ------------------------------------------------------------ syntax highlighting */
-const KW = /\b(DERIVE|AS|FILTER|DROP|KEEP|AND|OR|NOT|IN|CONTAINS|TRUE|FALSE)\b/;
+const KW = /\b(DERIVE|AS|FILTER|DROP|KEEP|DEDUP|ABOVE|AND|OR|NOT|IN|CONTAINS|TRUE|FALSE)\b/;
 const FN = /\b(BOOLEAN|NUMBER|CATEGORY|TEXT|FACTUAL|SUPPORTED|LENGTH|WORDS|WIDTH|HEIGHT|RESIZE|GRAYSCALE)\b/;
 const TOKEN = /(--[^\n]*)|("(?:[^"\\]|\\.)*"?)|('(?:[^'\\]|\\.)*'?)|(\{[^{}\n]*\})|(\b[A-Za-z_]+\b)|(-?\d+(?:\.\d+)?)|(<=|>=|!=|=|<|>)/g;
 

@@ -39,6 +39,9 @@ Rules for writing DQL:
   SUPPORTED({{column}}) only when it asks for claims that are proved or verified. Both work on text columns only,
   and are slow: never add them unasked, put them last in an AND, after every cheaper condition.
 - Use DERIVE for every new column the constitution asks for, and DROP or KEEP for columns it removes.
+- Use DEDUP {{column}} only when the constitution asks to remove duplicates or near-duplicates (same content, reworded
+  or repeated). Add ABOVE with a similarity from 0.5 to 1 only if it says how close counts as a duplicate; the default
+  is 0.95. Dedup the column that holds the content (the text, image, audio or video), and only once.
 - Put a short comment line (--) above each statement saying which part of the constitution it serves.
 - Reply with the DQL program only, with no Markdown fences and no explanation."""
 

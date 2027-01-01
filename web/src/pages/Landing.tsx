@@ -30,7 +30,8 @@ const EXAMPLE_PROGRAM = {
 };
 
 // An illustration of the shape of every run: the cost of each row falls as the run goes.
-const CURVE = [100, 100, 98, 71, 44, 27, 18, 12, 9, 7, 6, 5, 4.5, 4, 3.8, 3.5].map((g, i) => ({ rows: (i + 1) * 128, cost: g }));
+// rows a second, measured on the one-million-row Amazon reviews run: [thousands of rows, speed]
+const CURVE = ([[35,231],[45,194],[55,214],[65,206],[75,231],[85,250],[95,254],[105,235],[115,236],[125,246],[135,247],[145,241],[155,237],[165,258],[175,228],[185,196],[195,217],[205,214],[215,207],[225,196],[235,201],[245,213],[255,196],[265,194],[275,214],[285,186],[295,201],[305,225],[315,201],[325,210],[335,220],[345,205],[355,195],[365,212],[375,212],[385,210],[395,206],[405,194],[415,192],[425,208],[435,201],[445,212],[455,206],[465,190],[475,211],[485,200],[495,213],[505,196],[515,212],[525,215],[535,205],[545,209],[555,203],[565,202],[575,173],[585,195],[595,202],[605,215],[615,202],[625,201],[635,215],[645,202],[655,198],[665,210],[675,203],[685,204],[695,208],[705,210],[715,200],[725,237],[735,202],[745,211],[755,221],[765,210],[775,197],[785,200],[795,207],[805,213],[815,201],[825,202],[835,207],[845,187],[855,209],[865,211],[875,217],[885,218],[895,211],[905,201],[915,199],[925,210],[935,199],[945,210],[955,205],[965,205],[975,214],[985,215],[995,235],[1005,204]] as [number, number][]).map(([rows, speed]) => ({ rows, speed }));
 
 const FEATURES = [
   { icon: FileText, title: "A constitution, not code", text: "Describe the data you want in plain language. VectorRelay compiles it into DQL, a small language of sentences joined by AND, OR, NOT and comparisons, and draws it as a tree you can check." },
@@ -101,8 +102,8 @@ export default function Landing() {
             <div className="text-sm font-semibold text-wheat-400">How it works</div>
             <h2 className="mt-2 text-3xl font-semibold tracking-tight">One pass, from raw data to a curated dataset.</h2>
             <p className="mt-4 text-ink-300">
-              There is no setup phase. VectorRelay reads your dataset once. It gets faster and cheaper
-              as the run goes, and keeps checking its answers along the way, so the quality stays and the cost falls.
+              There is no setup phase. VectorRelay reads your dataset once. The first minutes calibrate to your rules,
+              then it runs at hundreds of rows a second, and keeps checking its answers along the way.
             </p>
           </div>
           <div className="mt-12 grid gap-6 lg:grid-cols-[1fr_1.2fr]">
@@ -110,7 +111,7 @@ export default function Landing() {
               {[
                 ["Create a project", "Point it at a dataset on the Hugging Face Hub: text, numbers, images, audio or video."],
                 ["Write a constitution", "Say what to keep and what to add. VectorRelay compiles it into DQL and shows you the tree."],
-                ["Run it", "Watch kept rows arrive, and the cost of each row fall."],
+                ["Run it", "Watch kept rows arrive live, at hundreds of rows a second once calibrated."],
                 ["Use the result", "Download it, push it to the Hugging Face Hub, or read it from PyTorch."],
               ].map(([t, d], i) => (
                 <li key={t} className="card flex gap-4 p-4">
@@ -121,18 +122,18 @@ export default function Landing() {
             </ol>
             <div className="card p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div className="font-semibold">Cost of each row during a run</div>
+                <div className="font-semibold">Processing speed, in rows a second</div>
               </div>
-              <div className="mt-1 text-xs text-ink-500">Illustration: the typical shape of a run over 2,000 rows</div>
+              <div className="mt-1 text-xs text-ink-500">Measured on a run over one million Amazon reviews, from row 34,000 on</div>
               <div className="mt-4 h-64">
                 <ResponsiveContainer>
                   <AreaChart data={CURVE} margin={{ left: -18, right: 6, top: 6 }}>
                     <CartesianGrid stroke="#eceef2" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="rows" stroke="#98a0ae" tick={{ fill: "#667085" }} fontSize={11} tickLine={false} />
-                    <YAxis stroke="#98a0ae" tick={{ fill: "#667085" }} fontSize={11} tickLine={false} unit="%" />
+                    <XAxis dataKey="rows" stroke="#98a0ae" tick={{ fill: "#667085" }} fontSize={11} tickLine={false} unit="k" />
+                    <YAxis stroke="#98a0ae" tick={{ fill: "#667085" }} fontSize={11} tickLine={false} domain={[0, 300]} ticks={[0, 100, 200, 300]} />
                     <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #e2e5ea", borderRadius: 10, fontSize: 12, color: "#1f2430", boxShadow: "0 8px 24px -8px rgb(16 24 40 / .18)" }}
-                      formatter={(v: any) => [`${Number(v).toFixed(0)}% of the first row's cost`, "cost per row"]} labelFormatter={(l) => `after ${l} rows`} />
-                    <Area type="monotone" dataKey="cost" stroke="#4f46e5" fill="#4f46e5" fillOpacity={0.14} strokeWidth={2} />
+                      formatter={(v: any) => [`${Number(v).toFixed(0)} rows a second`, "speed"]} labelFormatter={(l) => `at row ${l},000`} />
+                    <Area type="linear" dataKey="speed" stroke="#4f46e5" fill="#4f46e5" fillOpacity={0.14} strokeWidth={2} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

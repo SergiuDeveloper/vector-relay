@@ -65,8 +65,19 @@ Then it runs the program over the dataset in **one pass that trains and filters 
 - **One model per concept, shared by everyone.** Decision models are singletons across projects and accounts: when two
   projects both need Romanian text, the second starts with a model that already knows Romanian. The Decision models page
   lists them all, with how often each one answers and how often it agrees with Gemini.
+- **Shared by meaning, not only by wording.** A rule worded differently from one already learned ("{text} is an ad or
+  a listing for a product" and "{text} is an advertisement or a product listing") uses the same model. The closest
+  wordings by the text encoder are shortlisted, and Gemini (or the local model) is asked whether the two keep exactly
+  the same rows, so "is an ad" never matches "is not an ad". Each answer is remembered (`data/models/aliases.json`).
+- **Guarded while Gemini is out.** A model that is not yet trusted, but answers unchecked while Gemini is rate-limited,
+  must first answer its own training labels well (balanced accuracy 0.8). One that has collapsed, say answering
+  "yes" to everything, trains again from scratch, and the local model answers until it passes.
+- **Near-duplicates dropped by embeddings.** `DEDUP {text} ABOVE 0.95` keeps one row of each group that means nearly
+  the same: each kept row's column is embedded (multilingual-e5 for text and speech, CLIP for images, both for
+  video) and compared with every row kept before it; the first copy wins. It runs before new columns are made, so
+  none are written for a duplicate, and its vectors are saved next to the run, so a resumed run remembers them.
 - **Filter and transform.** `DERIVE` adds columns: `BOOLEAN`, `NUMBER`, `CATEGORY` (each with its own decision model)
-  and `TEXT` (always written by Gemini). `DROP` and `KEEP` choose the output columns.
+  and `TEXT` (always written by Gemini). `DROP` and `KEEP` choose the output columns, and `DEDUP` removes near-duplicates.
 - **Multi-column rules.** A sentence can name several columns: `"{answer} correctly answers {question}"`.
 - **Text, numbers, images, audio and video.** Columns of any kind in one row. Filter photos by what they show, and
   `RESIZE` or `GRAYSCALE` them.
@@ -206,6 +217,8 @@ server/            FastAPI server
   compiler.py      constitution -> DQL with Gemini, checked by the parser
   engine.py        the loop: three-valued filter evaluation, models first, Gemini where unsure
   decision.py      the shared decision models: Kev heads and encoder ensembles, trust, audits, replay buffers
+  sharing.py       one model for rules worded differently that mean the same
+  dedup.py         DEDUP: near-duplicates by embeddings, remembered across restarts
   kev.py           Kev-0.8B as the backbone of the text rules (MLX on Apple Silicon, PyTorch elsewhere)
   encoders.py      local text, CLIP image and video, and CLAP audio encoders, with a feature cache
   data_io.py       streaming rows from Hugging Face

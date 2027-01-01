@@ -32,15 +32,14 @@ export function Overview() {
         {a ? (a.daily.length ? <UsageCharts daily={a.daily} /> : <Empty title="No runs yet">Run a project and its statistics appear here.</Empty>) : <Spinner />}
       </div>
       <h2 className="mb-3 mt-10 font-semibold">Projects</h2>
-      <ProjectTable projects={projects} byProject={a?.by_project} />
+      <ProjectTable projects={projects} />
     </>
   );
 }
 
-function ProjectTable({ projects, byProject }: { projects: Project[] | null; byProject?: any[] }) {
+function ProjectTable({ projects }: { projects: Project[] | null }) {
   if (!projects) return <Spinner />;
   if (!projects.length) return <Empty icon={<Boxes className="h-8 w-8" />} title="No projects yet">Create a project from a file or a Hugging Face dataset.</Empty>;
-  const use = Object.fromEntries((byProject || []).map((b) => [b.project_id, b]));
   return (
     <div className="card overflow-x-auto">
       <table className="w-full text-sm">
@@ -53,8 +52,8 @@ function ProjectTable({ projects, byProject }: { projects: Project[] | null; byP
               <td className="px-4 py-3"><Link to={`/app/projects/${p.id}`} className="font-medium hover:text-wheat-300">{p.name}</Link><div className="max-w-sm truncate text-xs text-ink-500">{p.description}</div></td>
               <td className="whitespace-nowrap px-4 py-3 text-ink-300">{num(p.rows)} rows · {Object.keys(p.schema || {}).length} columns</td>
               <td className="px-4 py-3"><Badge>{p.last_job?.status || p.status}</Badge></td>
-              <td className="px-4 py-3 text-right tabular-nums">{num(use[p.id]?.rows_in)}</td>
-              <td className="px-4 py-3 text-right tabular-nums">{num(use[p.id]?.kept)}</td>
+              <td className="px-4 py-3 text-right tabular-nums">{num(p.rows_processed)}</td>
+              <td className="px-4 py-3 text-right tabular-nums">{num(p.rows_kept)}</td>
               <td className="px-4 py-3 text-ink-400">{ago(p.updated)}</td>
             </tr>
           ))}

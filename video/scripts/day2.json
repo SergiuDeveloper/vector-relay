@@ -1,0 +1,8 @@
+[
+ "How does one sentence become rules you can trust? Here is how VectorRelay does it.",
+ "Take Amazon reviews from the Hugging Face Hub. Write what you want: reviews of at least four stars, where the reviewer would recommend the product to a friend, and a column with the kind of product. Then click compile.",
+ "Your sentence becomes DQL, a small rule language you can read. At least four stars is plain code: the class index, four or more. Would recommend it to a friend is a judgment call, made for every row that passes. And the new column is a category, with its five choices.",
+ "Every rule is checked before a single row runs. Name a column that doesn't exist, and it's caught at once, on the line where it happens.",
+ "And the tree shows exactly what will happen: which rows plain code drops first, which ones get judged, and which columns come out.",
+ "Write it once, in plain language. Read it, check it, then run it. VectorRelay, at vector-relay.com."
+]

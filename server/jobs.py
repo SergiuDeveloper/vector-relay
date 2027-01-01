@@ -40,11 +40,23 @@ def queue_info(jid: str) -> dict | None:
         ahead = _active + _line[:_line.index(jid)]
     wait = 0.0
     for a in ahead:
-        j = db.one("SELECT rows_total, rows_done, started FROM jobs WHERE id = ?", (a,)) or {}
+        j = db.one("SELECT j.rows_total, j.rows_done, j.started, j.timeline, p.source FROM jobs j JOIN projects p ON p.id = j.project_id "
+                   "WHERE j.id = ?", (a,)) or {}
         total, done = j.get("rows_total") or 0, j.get("rows_done") or 0
         rate = done / max(1.0, time.time() - (j.get("started") or time.time())) if done and a in _active else 0
         rate = rate or _recent_rate()
-        wait += max(0, total - done) / rate if rate else 0
+        left = max(0, total - done) / rate if rate else 0
+        # a project that stops its runs after a set time is waited on for that long at most
+        try:
+            limit = (json.loads(j["source"]) if isinstance(j.get("source"), str) else j.get("source") or {}).get("max_seconds")
+        except ValueError:
+            limit = None
+        if limit:   # counted from the end of calibration, which takes about 20 minutes
+            tl = j.get("timeline") or []
+            tl = json.loads(tl) if isinstance(tl, str) else tl
+            since = next((p["t"] for p in tl if p.get("calibrated")), None) if a in _active else None
+            left = min(left, max(0, limit - (time.time() - since)) if since else 1200 + limit)
+        wait += left
     return {"position": _line.index(jid) + 1 if jid in _line else 1, "wait_seconds": int(wait)}
 
 
@@ -130,8 +142,13 @@ class Job(threading.Thread):
         # a run the server stopped picks up after the last batch it finished
         done, kept = self.job.get("rows_done") or 0, self.job.get("kept") or 0
         resumed = done > 0
+        started = (self.job.get("started") if resumed else None) or time.time()
         db.update("jobs", jid, status="running", program=prog.to_json(),
-                  **({} if resumed else {"started": time.time()}))
+                  **({} if resumed else {"started": started}))
+        vec = job_dir(jid) / "dedup.f16"
+        if not resumed:
+            vec.unlink(missing_ok=True)
+        runner.start_dedup(vec, kept)
         out = Output(jid, self.project, resume_at=(self.job.get("shards") or 0) if resumed else None)
         self.out = out
         preview, timeline = self.preview, []
@@ -142,7 +159,7 @@ class Job(threading.Thread):
             except (OSError, ValueError):
                 pass
             s = self.job.get("stats") or {}
-            for k in ("rows_in", "kept", "dropped", "model_decisions", "gemini_decisions", "audits", "audit_agree"):
+            for k in ("rows_in", "kept", "dropped", "model_decisions", "gemini_decisions", "audits", "audit_agree", "duplicates"):
                 setattr(runner.c, k, s.get(k) or 0)
         out_schema = runner.output_schema()
         last = {k: 0 for k in ("model", "gemini", "req", "tin", "tout", "cost", "akp")}
@@ -170,6 +187,12 @@ class Job(threading.Thread):
             dm, dg = runner.c.model_decisions - last["m"], runner.c.gemini_decisions - last["g"]
             timeline.append({"rows": counts["done"], "t": round(time.time(), 1), "model": dm, "gemini": dg,
                              "gemini_share": round(dg / (dm + dg), 4) if dm + dg else None, "kept": counts["kept"]})
+            # the batch where calibration ended: most of the last batches' answers came from the rules' own models
+            if counts["done"] >= 256 and not any(p.get("calibrated") for p in timeline):
+                tail = timeline[-3:]
+                slow_n, fast_n = sum(p.get("gemini", 0) for p in tail), sum(p.get("model", 0) for p in tail)
+                if slow_n <= 0.3 * max(1, slow_n + fast_n):
+                    timeline[-1]["calibrated"] = True
             u = runner.teacher.usage
             db.add_usage(aid, pid, rows_in=len(chunk), kept=len(kept_rows), dropped=len(chunk) - len(kept_rows),
                          model_decisions=dm, gemini_decisions=dg,
@@ -209,6 +232,20 @@ class Job(threading.Thread):
                     db.update("jobs", jid, status="done", finished=time.time(), stats=self.stats(runner), **out.fields(),
                               error="Stopped early: this guest account reached today's limit.")
                     return
+                # a project may set how long its runs go at most (source.max_seconds), counted from the end of
+                # calibration; the run stops there, done
+                limit = (self.project.get("source") or {}).get("max_seconds")
+                since = next((p["t"] for p in timeline if p.get("calibrated")), None)
+                if limit and since and time.time() - since >= limit:
+                    if pending:
+                        await pending
+                    (job_dir(jid) / "preview.json").write_text(json.dumps(preview))
+                    await out.close()
+                    db.update("jobs", jid, status="done", finished=time.time(), stats=self.stats(runner), **out.fields(),
+                              rows_total=counts["done"],
+                              error=f"Stopped {limit / 3600:g} hours after calibration, as set for this project: "
+                                    f"{counts['done']:,} rows processed.")
+                    return
                 st = await runner.select(chunk)
                 if pending:
                     await pending
@@ -229,11 +266,14 @@ class Job(threading.Thread):
                   rows_total=done, **out.fields())
 
     def over_budget(self) -> bool:
-        from config import JUDGE_DAILY_USD, JUDGE_POOL_DAILY_USD
+        from config import JUDGE_DAILY_ROWS, JUDGE_DAILY_USD, JUDGE_POOL_DAILY_USD
         acc = db.one("SELECT role FROM accounts WHERE id = ?", (self.project["account_id"],)) or {}
         if acc.get("role") != "judge":
             return False
-        return (db.spent_today(self.project["account_id"]) >= JUDGE_DAILY_USD
+        if (self.project.get("source") or {}).get("no_limits"):
+            return False   # a project the owner set up without the guest limits
+        return (db.rows_today(self.project["account_id"]) >= JUDGE_DAILY_ROWS
+                or db.spent_today(self.project["account_id"]) >= JUDGE_DAILY_USD
                 or db.spent_today(role="judge") >= JUDGE_POOL_DAILY_USD)
 
     @staticmethod
@@ -250,7 +290,7 @@ class Job(threading.Thread):
                 "gemini_decisions": c.gemini_decisions, "model_share": round(c.model_decisions / total, 4) if total else 0,
                 "audits": c.audits, "audit_agree": c.audit_agree, "gemini_requests": u.requests,
                 "tokens_in": u.tokens_in, "tokens_out": u.tokens_out, "cost": round(u.cost, 5),
-                "akp_checks": u.akp_checks, "akp_skipped": u.akp_skipped, "concepts": concepts}
+                "akp_checks": u.akp_checks, "akp_skipped": u.akp_skipped, "duplicates": c.duplicates, "concepts": concepts}
 
 
 class Output:

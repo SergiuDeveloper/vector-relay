@@ -179,7 +179,7 @@ def check_budget(a: dict):
     """Judge accounts stop calling Gemini once they reach their daily limit."""
     if a.get("role") != "judge":
         return
-    if db.spent_today(a["id"]) >= config.JUDGE_DAILY_USD or db.spent_today(role="judge") >= config.JUDGE_POOL_DAILY_USD:
+    if db.rows_today(a["id"]) >= config.JUDGE_DAILY_ROWS or db.spent_today(a["id"]) >= config.JUDGE_DAILY_USD or db.spent_today(role="judge") >= config.JUDGE_POOL_DAILY_USD:
         raise HTTPException(429, "This guest account has reached today's limit. It resets at midnight UTC.")
 
 
@@ -208,10 +208,18 @@ def public_project(p: dict) -> dict:
 @app.get("/api/projects")
 def projects(a: dict = Depends(account)):
     rows = db.q("SELECT * FROM projects WHERE account_id = ? ORDER BY updated DESC", (a["id"],))
+    use = {u["project_id"]: u for u in db.q(
+        "SELECT project_id, SUM(rows_in) AS rows_in, SUM(kept) AS kept FROM usage WHERE account_id = ? GROUP BY project_id", (a["id"],))}
+    out = []
     for p in rows:
         last = db.one("SELECT id, status, rows_done, kept, created FROM jobs WHERE project_id = ? ORDER BY created DESC LIMIT 1", (p["id"],))
         p["last_job"] = last
-    return {"projects": [public_project(p) for p in rows]}
+        q = public_project(p)
+        # every row the project's runs and live streams processed, and how many they kept
+        q["rows_processed"] = (use.get(p["id"]) or {}).get("rows_in") or 0
+        q["rows_kept"] = (use.get(p["id"]) or {}).get("kept") or 0
+        out.append(q)
+    return {"projects": out}
 
 
 class NewProject(BaseModel):
@@ -816,8 +824,8 @@ def health():
 def limits(a: dict = Depends(account)):
     if a.get("role") != "judge":
         return {"role": a.get("role") or "owner", "max_rows": row_cap(a)}
-    return {"role": "judge", "max_rows": row_cap(a), "daily_usd": config.JUDGE_DAILY_USD,
-            "spent_today": round(db.spent_today(a["id"]), 4)}
+    return {"role": "judge", "max_rows": row_cap(a), "daily_rows": config.JUDGE_DAILY_ROWS,
+            "rows_today": db.rows_today(a["id"])}
 
 
 # ---------------------------------------------------------------- website

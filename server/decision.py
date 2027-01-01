@@ -203,6 +203,44 @@ class DecisionModel:
                 vals = [float(round(v, 3)) for v in mean.tolist()]
             return vals, conf.numpy(), ok.numpy()
 
+    def fit_score(self) -> float:
+        """How well the serving copy answers the labels it learned from: balanced accuracy for yes/no and labels (a
+        model that says "yes" to everything scores 0.5), 1.0 for numbers. Used before a model not yet trusted answers
+        unchecked, so a collapsed one is caught."""
+        with self.lock:
+            X, y, key = self.X, self.y, (self.served_labels, self.updated)
+        if self.kind == "regression" or len(y) == 0:
+            return 1.0
+        if getattr(self, "_fit", (None,))[0] == key:
+            return self._fit[1]
+        vals, _, _ = self.predict(X.astype(np.float32))
+        if self.kind == "binary":
+            got, want = np.array([bool(v) for v in vals]), y > 0.5
+        else:
+            got, want = np.array([self.labels.index(v) for v in vals]), y.astype(int)
+        recalls = [float((got[want == c] == c).mean()) for c in np.unique(want)]
+        score = float(np.mean(recalls)) if recalls else 1.0
+        self._fit = (key, score)
+        return score
+
+    def refit(self, rounds: int = 4, good: float = 0.8) -> bool:
+        """Train again on everything learned so far until fit_score() reaches `good`; True if it does."""
+        for r in range(rounds):
+            if self.fit_score() >= good:
+                return True
+            with self.train_lock:
+                if r:   # stuck (e.g. answering "yes" to everything): start the heads over
+                    self.heads = self._make_heads()
+                    self.opt = torch.optim.AdamW(self.heads.parameters(), lr=self.LR, weight_decay=1e-4)
+            with self.lock:
+                self.new_labels = len(self.y)
+            self.min_steps = 150 * (r + 1)
+            try:
+                self.train_round()
+            finally:
+                self.min_steps = 0
+        return self.fit_score() >= good
+
     # ---------- learning
     def encode_label(self, v) -> float | None:
         if self.kind == "binary":
@@ -274,7 +312,7 @@ class DecisionModel:
     def _train(self, X: np.ndarray, y: np.ndarray, n_new: int, stats: tuple[float, float]):
         n_buf = len(y)
         y_mean, y_std = stats
-        steps = int(min(60, 8 + 2 * math.sqrt(n_new) + 4 * math.log1p(n_buf)))
+        steps = max(getattr(self, "min_steps", 0), int(min(60, 8 + 2 * math.sqrt(n_new) + 4 * math.log1p(n_buf))))
         bs = min(64, n_buf)
         Xall = torch.from_numpy(X.astype(np.float32))
         yall = torch.from_numpy(y)
@@ -367,7 +405,7 @@ class KevModel(DecisionModel):
 
     def _train(self, X, y, n_new, stats):
         n_buf = len(y)
-        steps = int(min(40, 6 + 2 * math.sqrt(n_new) + 3 * math.log1p(n_buf)))
+        steps = max(getattr(self, "min_steps", 0), int(min(40, 6 + 2 * math.sqrt(n_new) + 3 * math.log1p(n_buf))))
         bs = min(32, n_buf)
         rng = np.random.default_rng()
         self.heads.train()

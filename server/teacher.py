@@ -167,11 +167,22 @@ def request_config(t: Task) -> types.GenerateContentConfig:
 
 
 def parse_labels(text: str, ids: list[str]) -> dict[str, object]:
-    try:
-        data = json.loads(text or "{}")
-    except ValueError:
-        m = re.search(r"\{.*\}", text or "", re.S)
-        data = json.loads(m.group()) if m else {}
+    data = {}
+    for cand in (text or "{}", (re.search(r"\{.*\}", text or "", re.S) or [None])[0]):
+        try:
+            data = json.loads(cand) if cand else {}
+            break
+        except ValueError:
+            continue
+    else:   # broken or cut-off JSON: keep the items that did come out whole, skip the rest
+        out = {}
+        for m in re.finditer(r'\{\s*"id"\s*:\s*"([^"]+)"\s*,\s*"value"\s*:\s*("(?:[^"\\]|\\.)*"|true|false|-?[\d.]+)\s*\}', text or ""):
+            try:
+                if m.group(1) in ids:
+                    out[m.group(1)] = json.loads(m.group(2))
+            except ValueError:
+                pass
+        return out
     out = {}
     labels = data.get("labels", []) if isinstance(data, dict) else []
     if isinstance(labels, dict):   # {"r0": true, ...}: the local model's way of writing it
@@ -318,9 +329,9 @@ class Teacher:
         text += f"\n\nReply with JSON only, like {example}, with one item for each record id; each value is {kind}."
         try:
             if set(t.column_types) & {"image", "video"}:
-                reply = await asyncio.to_thread(local_llm.see, SYSTEM, text, images, 96 * len(ids) + 64)
+                reply = await asyncio.to_thread(local_llm.see, SYSTEM, text, images, (256 if t.kind == "text" else 96) * len(ids) + 64)
             else:
-                reply = await asyncio.to_thread(local_llm.generate, SYSTEM, [("user", text)], 96 * len(ids) + 64)
+                reply = await asyncio.to_thread(local_llm.generate, SYSTEM, [("user", text)], (256 if t.kind == "text" else 96) * len(ids) + 64)
         except Exception:
             log.exception("local language model failed")
             return {}

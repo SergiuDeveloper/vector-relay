@@ -139,8 +139,8 @@ export function AppLayout() {
         {limits?.role === "judge" && (
           <div className="rounded-lg border border-wheat-500/30 bg-wheat-400/5 p-3 text-xs text-ink-300">
             <div className="font-semibold text-wheat-300">Guest access</div>
-            Up to {limits.max_rows.toLocaleString()} rows per project, with a daily limit
-            ({Math.min(100, Math.round(100 * limits.spent_today / limits.daily_usd))}% used today).
+            Up to {limits.max_rows.toLocaleString()} rows per project and {limits.daily_rows.toLocaleString()} rows a day
+            ({limits.rows_today.toLocaleString()} used today).
           </div>
         )}
         <div className="flex items-center justify-between rounded-lg border border-ink-700 bg-ink-950 px-3 py-2.5">

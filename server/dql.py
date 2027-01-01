@@ -19,7 +19,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 
-KEYWORDS = {"DERIVE", "AS", "FILTER", "DROP", "KEEP", "AND", "OR", "NOT", "IN", "TRUE", "FALSE"}
+KEYWORDS = {"DERIVE", "AS", "FILTER", "DROP", "KEEP", "DEDUP", "ABOVE", "AND", "OR", "NOT", "IN", "TRUE", "FALSE"}
 MODEL_KINDS = {"BOOLEAN", "NUMBER", "CATEGORY", "TEXT"}
 FUNCTIONS = {"FACTUAL", "SUPPORTED", "LENGTH", "WORDS", "RESIZE", "GRAYSCALE", "WIDTH", "HEIGHT"}
 COMPARE_OPS = {"=", "!=", "<", "<=", ">", ">=", "CONTAINS", "IN"}
@@ -42,6 +42,8 @@ Statements (one or more, in any order)
   DERIVE <name> AS <value>               add a new column
   DROP <column>, <column>                remove columns from the output
   KEEP <column>, <column>                output only these columns
+  DEDUP <column> [ABOVE <similarity>]    keep one row of each group of rows whose column means
+                                         nearly the same (default ABOVE 0.95, from 0.5 to 1)
 
 Conditions
   "<sentence>"                           true when the sentence holds for the row
@@ -75,12 +77,6 @@ New columns (DERIVE)
 
 Comments start with -- and run to the end of the line.
 
-How it runs
-  Every sentence and every model-made column gets its own small decision model, shared by every
-  project that uses the same sentence. Gemini labels rows until that model is confident; from then
-  on the small model decides, and Gemini only checks a few of its answers to keep it honest.
-  TEXT columns are always written by Gemini.
-
 Example
   -- Spanish or Romanian reviews of at least four stars, without personal data
   DERIVE sentiment AS CATEGORY("the sentiment of {review}", ['positive', 'neutral', 'negative'])
@@ -88,6 +84,10 @@ Example
          AND {stars} >= 4
          AND NOT "{review} contains personal data such as a phone number or an address"
   DROP user_id
+
+  -- English how-to pages, with near-duplicate pages removed
+  FILTER "{text} is a how-to guide" AND WORDS({text}) >= 50
+  DEDUP {text} ABOVE 0.95
 """.strip()
 
 
@@ -185,9 +185,10 @@ class Program:
     derives: list[dict] = field(default_factory=list)
     drop: list[str] = field(default_factory=list)
     keep: list[str] = field(default_factory=list)
+    dedup: dict | None = None   # {"column": name, "above": similarity}: near-duplicates of a kept row are dropped
 
     def to_json(self) -> dict:
-        return {"filter": self.filter, "derives": self.derives, "drop": self.drop, "keep": self.keep}
+        return {"filter": self.filter, "derives": self.derives, "drop": self.drop, "keep": self.keep, "dedup": self.dedup}
 
 
 class Parser:
@@ -228,7 +229,7 @@ class Parser:
     def program(self) -> Program:
         p = Program()
         if self.is_("EOF"):
-            self.err("the program is empty: write a FILTER, DERIVE, DROP or KEEP statement")
+            self.err("the program is empty: write a FILTER, DERIVE, DROP, KEEP or DEDUP statement")
         while not self.is_("EOF"):
             tok = self.t
             if self.is_("IDENT", "FILTER"):
@@ -250,8 +251,21 @@ class Parser:
                     self.take()
                     names.append(self.column_name())
                 (p.drop if which == "DROP" else p.keep).extend(names)
+            elif self.is_("IDENT", "DEDUP"):
+                self.take()
+                if p.dedup is not None:
+                    self.err("only one DEDUP statement is allowed", tok)
+                col = self.column_name()
+                above = 0.95
+                if self.is_("IDENT", "ABOVE"):
+                    self.take()
+                    num = self.expect("NUM")
+                    above = float(num.value)
+                    if not 0.5 <= above <= 1:
+                        self.err("DEDUP ... ABOVE takes a similarity from 0.5 to 1, e.g. 0.95", num)
+                p.dedup = {"column": col, "above": above, "line": tok.line}
             else:
-                self.err(f"expected FILTER, DERIVE, DROP or KEEP, found {tok.value!r}")
+                self.err(f"expected FILTER, DERIVE, DROP, KEEP or DEDUP, found {tok.value!r}")
         return p
 
     def column_name(self) -> str:
@@ -447,6 +461,12 @@ def validate(prog: Program, schema: dict[str, str]) -> list[str]:
         for n in walk(prog.filter):
             if n["type"] == "factual" and types.get(n["column"]) not in (None, "text"):
                 problems.append(f"{n['mode'].upper()}({{{n['column']}}}) needs a text column")
+    if prog.dedup:
+        c = prog.dedup["column"]
+        if c not in types:
+            problems.append(f"DEDUP: unknown column {{{c}}}")
+        elif types[c] not in ("text", "image", "audio", "video"):
+            problems.append(f"DEDUP needs a text, image, audio or video column, {{{c}}} is {types[c]}")
     for c in prog.drop + prog.keep:
         if c not in types:
             problems.append(f"unknown column {c} in {'DROP' if c in prog.drop else 'KEEP'}")

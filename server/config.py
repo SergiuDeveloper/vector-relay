@@ -86,6 +86,7 @@ LOCAL_RESULT_ROWS = 5000   # kept rows stored here when a project has no output 
 
 # Judge access: a second password for hackathon judges, with limits so a public link cannot run up a bill.
 JUDGE_MAX_ROWS = 1_000_000     # rows per project for guest (judge) accounts too
+JUDGE_DAILY_ROWS = int(os.environ.get("VECTOR_RELAY_JUDGE_DAILY_ROWS", 2_000_000))  # rows per guest account per day
 JUDGE_DAILY_USD = 1.50         # Gemini spend per judge account per day
 JUDGE_POOL_DAILY_USD = 10.0    # Gemini spend of all judge accounts together per day
 

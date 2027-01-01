@@ -34,6 +34,7 @@ export async function api<T = any>(path: string, opts: RequestInit & { json?: un
 export type Schema = Record<string, string>;
 
 export interface Project {
+  rows_processed?: number; rows_kept?: number;
   id: string;
   name: string;
   description: string;

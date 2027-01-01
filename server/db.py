@@ -122,6 +122,12 @@ def now() -> float:
     return time.time()
 
 
+def rows_today(account_id: str) -> int:
+    """Rows an account's runs and live streams processed today."""
+    r = one("SELECT SUM(rows_in) AS n FROM usage WHERE day = ? AND account_id = ?", (today(), account_id))
+    return int((r or {}).get("n") or 0)
+
+
 def spent_today(account_id: str | None = None, role: str | None = None) -> float:
     """Gemini spend today, for one account or for every account with a role."""
     if account_id:

@@ -173,6 +173,8 @@ const DQL_EXAMPLES: [string, string, string][] = [
     `FILTER FACTUAL({text}) AND NOT "{text} is advertising or spam"`],
   ["New columns", "A label, a number and a translation, then drop a column.",
     `DERIVE topic AS CATEGORY("the main topic of {text}", ['science', 'politics', 'other'])\nDERIVE reading_level AS NUMBER("the school grade needed to read {text}")\nDERIVE english AS TEXT("an English translation of {text}")\nDROP url`],
+  ["No duplicates", "How-to pages, keeping one of each group of pages that say nearly the same.",
+    `FILTER "{text} is a how-to guide" AND WORDS({text}) >= 50\nDEDUP {text} ABOVE 0.95`],
   ["Images", "Photos of animals, with the animal's name and a small grayscale copy.",
     `FILTER "{image} shows an animal" AND WIDTH({image}) >= 32\nDERIVE animal AS TEXT("the name of the animal in {image}")\nDERIVE thumbnail AS GRAYSCALE({image})`],
 ];
